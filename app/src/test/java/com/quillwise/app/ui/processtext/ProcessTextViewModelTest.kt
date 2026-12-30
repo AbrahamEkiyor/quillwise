@@ -1,6 +1,6 @@
 package com.quillwise.app.ui.processtext
 
-import com.quillwise.app.data.ai.MAX_INPUT_CHARS
+import com.quillwise.app.data.ai.MAX_PROCESS_TEXT_CHARS
 import com.quillwise.app.data.ai.TransformEvent
 import com.quillwise.app.data.ai.WritingTool
 import com.quillwise.app.testing.FakeAiProvider
@@ -54,7 +54,7 @@ class ProcessTextViewModelTest {
         assertEquals(0, provider.calls.size)
         assertNotNull(vm.uiState.value.validationMessage)
 
-        vm.initText("a".repeat(MAX_INPUT_CHARS + 5), readOnly = false)
+        vm.initText("a".repeat(MAX_PROCESS_TEXT_CHARS + 5), readOnly = false)
         vm.selectToolAndRun(WritingTool.HUMANIZE)
         advanceUntilIdle()
         assertEquals(0, provider.calls.size)

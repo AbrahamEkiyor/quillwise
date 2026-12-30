@@ -3,6 +3,9 @@ package com.quillwise.app.ui.editor
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -12,7 +15,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -25,9 +27,7 @@ import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Difference
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Undo
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -56,22 +56,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.quillwise.app.data.ai.MAX_INPUT_CHARS
 import com.quillwise.app.data.ai.WritingTool
 import com.quillwise.app.ui.components.ChipsGrid
+import com.quillwise.app.ui.components.CompactToolSelectorBar
 import com.quillwise.app.ui.components.DiffText
 import com.quillwise.app.ui.components.ErrorBanner
-import com.quillwise.app.ui.components.HumanizeControls
 import com.quillwise.app.ui.components.OptionCardsList
-import com.quillwise.app.ui.components.ParaphraseModeRow
-import com.quillwise.app.ui.components.ToolPicker
+import com.quillwise.app.ui.components.ToolOptionsSheet
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -83,11 +86,29 @@ fun MainEditorScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    var showToolSheet by rememberSaveable { mutableStateOf(false) }
+    var preferEditorExpanded by rememberSaveable { mutableStateOf(true) }
+
+    val hasResultOrActive = state.isStreaming || state.rawOutput.isNotEmpty() || state.error != null
+    val targetEditorWeight = if (preferEditorExpanded || !hasResultOrActive) 0.68f else 0.40f
+    val animatedEditorWeight by animateFloatAsState(
+        targetValue = targetEditorWeight,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "editor_weight",
+    )
+    val animatedOutputWeight = (1f - animatedEditorWeight).coerceAtLeast(0.28f)
 
     LaunchedEffect(Unit) {
         viewModel.refreshApiKeyState()
+    }
+
+    fun runTransformFromUi(likedOption: String? = null, note: String? = null) {
+        focusManager.clearFocus()
+        preferEditorExpanded = false
+        viewModel.runTransform(likedOption = likedOption, note = note)
     }
 
     fun copyToClipboard(text: String, label: String = "Copied") {
@@ -106,11 +127,27 @@ fun MainEditorScreen(
         }
     }
 
+    if (showToolSheet) {
+        ToolOptionsSheet(
+            selectedTool = state.selectedTool,
+            paraphraseMode = state.paraphraseMode,
+            humanizeIntensity = state.humanizeIntensity,
+            humanizeStyle = state.humanizeStyle,
+            activeModel = state.activeModel,
+            onSelectTool = viewModel::selectTool,
+            onSelectParaphraseMode = viewModel::selectParaphraseMode,
+            onSelectHumanizeIntensity = viewModel::selectHumanizeIntensity,
+            onSelectHumanizeStyle = viewModel::selectHumanizeStyle,
+            onRun = { runTransformFromUi() },
+            onDismiss = { showToolSheet = false },
+        )
+    }
+
     state.refinementTarget?.let { target ->
         RefinementDialog(
             likedOption = target,
             onDismiss = viewModel::dismissRefinementDialog,
-            onSubmit = { note -> viewModel.runTransform(likedOption = target, note = note) },
+            onSubmit = { note -> runTransformFromUi(likedOption = target, note = note) },
         )
     }
 
@@ -120,10 +157,10 @@ fun MainEditorScreen(
             TopAppBar(
                 title = { Text("Quillwise", fontWeight = FontWeight.SemiBold) },
                 actions = {
-                    IconButton(onClick = onOpenHistory) {
+                    IconButton(onClick = onOpenHistory, modifier = Modifier.testTag("history_button")) {
                         Icon(Icons.Outlined.History, contentDescription = "History")
                     }
-                    IconButton(onClick = onOpenSettings) {
+                    IconButton(onClick = onOpenSettings, modifier = Modifier.testTag("settings_button")) {
                         Icon(Icons.Outlined.Settings, contentDescription = "Settings")
                     }
                 },
@@ -154,15 +191,16 @@ fun MainEditorScreen(
                         InputCard(
                             state = state,
                             onInputChange = viewModel::setInput,
+                            onEditorFocused = { if (!state.isStreaming) preferEditorExpanded = true },
                             onPaste = ::pasteFromClipboard,
                             onUndo = viewModel::undo,
                             onCopy = { copyToClipboard(state.inputText, "Input copied") },
-                            onClear = viewModel::clear,
-                            onSelectTool = viewModel::selectTool,
-                            onSelectParaphraseMode = viewModel::selectParaphraseMode,
-                            onSelectHumanizeIntensity = viewModel::selectHumanizeIntensity,
-                            onSelectHumanizeStyle = viewModel::selectHumanizeStyle,
-                            onRun = { viewModel.runTransform() },
+                            onClear = {
+                                viewModel.clear()
+                                preferEditorExpanded = true
+                            },
+                            onOpenToolSheet = { showToolSheet = true },
+                            onRun = { runTransformFromUi() },
                             onCancel = viewModel::cancelTransform,
                             modifier = Modifier
                                 .weight(1f)
@@ -173,10 +211,11 @@ fun MainEditorScreen(
                             onToggleDiff = viewModel::toggleDiff,
                             onApply = {
                                 viewModel.applyResult(it)
+                                preferEditorExpanded = true
                                 scope.launch { snackbarHostState.showSnackbar("Applied to editor") }
                             },
                             onCopy = { copyToClipboard(it) },
-                            onRetry = { viewModel.runTransform() },
+                            onRetry = { runTransformFromUi() },
                             onMoreLikeThis = { viewModel.openRefinementDialog(it) },
                             onOpenSettings = onOpenSettings,
                             modifier = Modifier
@@ -194,18 +233,19 @@ fun MainEditorScreen(
                         InputCard(
                             state = state,
                             onInputChange = viewModel::setInput,
+                            onEditorFocused = { if (!state.isStreaming) preferEditorExpanded = true },
                             onPaste = ::pasteFromClipboard,
                             onUndo = viewModel::undo,
                             onCopy = { copyToClipboard(state.inputText, "Input copied") },
-                            onClear = viewModel::clear,
-                            onSelectTool = viewModel::selectTool,
-                            onSelectParaphraseMode = viewModel::selectParaphraseMode,
-                            onSelectHumanizeIntensity = viewModel::selectHumanizeIntensity,
-                            onSelectHumanizeStyle = viewModel::selectHumanizeStyle,
-                            onRun = { viewModel.runTransform() },
+                            onClear = {
+                                viewModel.clear()
+                                preferEditorExpanded = true
+                            },
+                            onOpenToolSheet = { showToolSheet = true },
+                            onRun = { runTransformFromUi() },
                             onCancel = viewModel::cancelTransform,
                             modifier = Modifier
-                                .weight(1f)
+                                .weight(animatedEditorWeight)
                                 .fillMaxWidth(),
                         )
                         OutputCard(
@@ -213,14 +253,15 @@ fun MainEditorScreen(
                             onToggleDiff = viewModel::toggleDiff,
                             onApply = {
                                 viewModel.applyResult(it)
+                                preferEditorExpanded = true
                                 scope.launch { snackbarHostState.showSnackbar("Applied to editor") }
                             },
                             onCopy = { copyToClipboard(it) },
-                            onRetry = { viewModel.runTransform() },
+                            onRetry = { runTransformFromUi() },
                             onMoreLikeThis = { viewModel.openRefinementDialog(it) },
                             onOpenSettings = onOpenSettings,
                             modifier = Modifier
-                                .weight(1f)
+                                .weight(animatedOutputWeight)
                                 .fillMaxWidth(),
                         )
                     }
@@ -267,14 +308,12 @@ private fun ApiKeyBanner(
 private fun InputCard(
     state: EditorUiState,
     onInputChange: (String) -> Unit,
+    onEditorFocused: () -> Unit,
     onPaste: () -> Unit,
     onUndo: () -> Unit,
     onCopy: () -> Unit,
     onClear: () -> Unit,
-    onSelectTool: (WritingTool) -> Unit,
-    onSelectParaphraseMode: (com.quillwise.app.data.ai.ParaphraseMode) -> Unit,
-    onSelectHumanizeIntensity: (com.quillwise.app.data.ai.HumanizeIntensity) -> Unit,
-    onSelectHumanizeStyle: (com.quillwise.app.data.ai.HumanizeStyle) -> Unit,
+    onOpenToolSheet: () -> Unit,
     onRun: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
@@ -295,21 +334,36 @@ private fun InputCard(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onUndo, enabled = state.previousText != null) {
+                IconButton(
+                    onClick = onUndo,
+                    enabled = state.previousText != null,
+                    modifier = Modifier.testTag("undo_input_button"),
+                ) {
                     Icon(Icons.Outlined.Undo, contentDescription = "Undo")
                 }
-                IconButton(onClick = onPaste) {
+                IconButton(
+                    onClick = onPaste,
+                    modifier = Modifier.testTag("paste_input_button"),
+                ) {
                     Icon(Icons.Outlined.ContentPaste, contentDescription = "Paste")
                 }
-                IconButton(onClick = onCopy, enabled = state.inputText.isNotEmpty()) {
+                IconButton(
+                    onClick = onCopy,
+                    enabled = state.inputText.isNotEmpty(),
+                    modifier = Modifier.testTag("copy_input_button"),
+                ) {
                     Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy input")
                 }
-                IconButton(onClick = onClear, enabled = state.inputText.isNotEmpty()) {
+                IconButton(
+                    onClick = onClear,
+                    enabled = state.inputText.isNotEmpty(),
+                    modifier = Modifier.testTag("clear_input_button"),
+                ) {
                     Icon(Icons.Outlined.Clear, contentDescription = "Clear")
                 }
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = "${state.inputText.length} / $MAX_INPUT_CHARS",
+                    text = "%,d / %,d".format(state.inputText.length, MAX_INPUT_CHARS),
                     style = MaterialTheme.typography.labelMedium,
                     color = if (overLimit) {
                         MaterialTheme.colorScheme.error
@@ -327,7 +381,9 @@ private fun InputCard(
                 placeholder = { Text("Paste or type your text here…") },
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .onFocusChanged { if (it.isFocused) onEditorFocused() }
+                    .testTag("editor_text_field"),
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
@@ -347,54 +403,16 @@ private fun InputCard(
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            Spacer(Modifier.height(8.dp))
 
-            ToolPicker(
-                selected = state.selectedTool,
-                enabled = true,
-                onSelect = onSelectTool,
+            CompactToolSelectorBar(
+                selectedTool = state.selectedTool,
+                paraphraseMode = state.paraphraseMode,
+                humanizeIntensity = state.humanizeIntensity,
+                isStreaming = state.isStreaming,
+                onOpenSheet = onOpenToolSheet,
+                onRun = onRun,
+                onCancel = onCancel,
             )
-
-            if (state.selectedTool == WritingTool.REPHRASE) {
-                Spacer(Modifier.height(4.dp))
-                ParaphraseModeRow(
-                    selected = state.paraphraseMode,
-                    onSelect = onSelectParaphraseMode,
-                )
-            } else if (state.selectedTool == WritingTool.HUMANIZE) {
-                Spacer(Modifier.height(4.dp))
-                HumanizeControls(
-                    intensity = state.humanizeIntensity,
-                    style = state.humanizeStyle,
-                    onIntensity = onSelectHumanizeIntensity,
-                    onStyle = onSelectHumanizeStyle,
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = state.activeModel.label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (state.isStreaming) {
-                    Button(onClick = onCancel) {
-                        Icon(Icons.Outlined.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text(" Stop")
-                    }
-                } else {
-                    Button(onClick = onRun) {
-                        Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text(" ${state.selectedTool.label}")
-                    }
-                }
-            }
         }
     }
 }

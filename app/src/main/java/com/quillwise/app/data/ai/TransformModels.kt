@@ -1,6 +1,7 @@
 package com.quillwise.app.data.ai
 
-const val MAX_INPUT_CHARS = 8000
+const val MAX_INPUT_CHARS = 24_000
+const val MAX_PROCESS_TEXT_CHARS = 8_000
 
 enum class WritingTool(
     val label: String,

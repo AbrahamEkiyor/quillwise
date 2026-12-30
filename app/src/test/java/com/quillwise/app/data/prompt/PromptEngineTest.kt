@@ -4,6 +4,7 @@ import com.quillwise.app.data.ai.GeminiModel
 import com.quillwise.app.data.ai.HumanizeIntensity
 import com.quillwise.app.data.ai.HumanizeStyle
 import com.quillwise.app.data.ai.MAX_INPUT_CHARS
+import com.quillwise.app.data.ai.MAX_PROCESS_TEXT_CHARS
 import com.quillwise.app.data.ai.ParaphraseMode
 import com.quillwise.app.data.ai.TransformRequest
 import com.quillwise.app.data.ai.WritingTool
@@ -22,6 +23,14 @@ class PromptEngineTest {
             PromptEngine.validateInput("a".repeat(MAX_INPUT_CHARS + 1)),
         )
         assertEquals(InputValidation.Valid, PromptEngine.validateInput("a".repeat(MAX_INPUT_CHARS)))
+        assertEquals(
+            InputValidation.TooLong(MAX_PROCESS_TEXT_CHARS + 1, MAX_PROCESS_TEXT_CHARS),
+            PromptEngine.validateInput("a".repeat(MAX_PROCESS_TEXT_CHARS + 1), MAX_PROCESS_TEXT_CHARS),
+        )
+        assertEquals(
+            InputValidation.Valid,
+            PromptEngine.validateInput("a".repeat(MAX_PROCESS_TEXT_CHARS), MAX_PROCESS_TEXT_CHARS),
+        )
     }
 
     @Test

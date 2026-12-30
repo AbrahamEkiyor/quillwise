@@ -47,7 +47,7 @@ class EditorViewModelTest {
         vm.setInput("x".repeat(MAX_INPUT_CHARS + 1))
         vm.runTransform()
         assertEquals(0, provider.calls.size)
-        assertTrue(vm.uiState.value.validationMessage?.contains("8000") == true)
+        assertTrue(vm.uiState.value.validationMessage?.contains("24000") == true)
     }
 
     @Test

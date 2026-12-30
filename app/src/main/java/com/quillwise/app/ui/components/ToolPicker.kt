@@ -55,7 +55,7 @@ fun ToolPicker(
     }
 }
 
-private fun toolIcon(tool: WritingTool): ImageVector = when (tool) {
+internal fun toolIcon(tool: WritingTool): ImageVector = when (tool) {
     WritingTool.HUMANIZE -> Icons.Outlined.Psychology
     WritingTool.REPHRASE -> Icons.Outlined.AutoAwesome
     WritingTool.FIX -> Icons.Outlined.AutoFixHigh

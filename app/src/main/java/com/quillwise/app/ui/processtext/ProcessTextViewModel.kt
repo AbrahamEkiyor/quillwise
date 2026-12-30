@@ -7,6 +7,7 @@ import com.quillwise.app.data.ai.AiProvider
 import com.quillwise.app.data.ai.GeminiModel
 import com.quillwise.app.data.ai.HumanizeIntensity
 import com.quillwise.app.data.ai.HumanizeStyle
+import com.quillwise.app.data.ai.MAX_PROCESS_TEXT_CHARS
 import com.quillwise.app.data.ai.ParaphraseMode
 import com.quillwise.app.data.ai.TransformEvent
 import com.quillwise.app.data.ai.TransformRequest
@@ -82,7 +83,7 @@ class ProcessTextViewModel(
      */
     fun initText(text: String, readOnly: Boolean) {
         activeJob?.cancel()
-        val validationMessage = when (val v = PromptEngine.validateInput(text)) {
+        val validationMessage = when (val v = PromptEngine.validateInput(text, MAX_PROCESS_TEXT_CHARS)) {
             InputValidation.Empty -> "No text was selected."
             is InputValidation.TooLong -> "Selection is ${v.length} characters (limit is ${v.max})."
             InputValidation.Valid -> null
@@ -153,7 +154,7 @@ class ProcessTextViewModel(
         val snapshot = _uiState.value
         val tool = snapshot.selectedTool ?: return
 
-        when (val validation = PromptEngine.validateInput(snapshot.sourceText)) {
+        when (val validation = PromptEngine.validateInput(snapshot.sourceText, MAX_PROCESS_TEXT_CHARS)) {
             InputValidation.Empty -> {
                 _uiState.update {
                     it.copy(isStreaming = false, validationMessage = "No text was selected.")
