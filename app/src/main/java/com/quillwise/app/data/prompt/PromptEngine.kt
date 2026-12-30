@@ -48,11 +48,11 @@ object PromptEngine {
      * Escapes XML delimiter tags so user input cannot break out of prompt framing.
      */
     fun escapeUserText(text: String): String = text
-        .replace(closingTagRegex, "<\\/user_text>")
+        .replace(closingTagRegex) { "<\\/user_text>" }
         .replace(openingTagRegex, "<user_text_literal>")
-        .replace(closingLikedTagRegex, "<\\/liked_option>")
+        .replace(closingLikedTagRegex) { "<\\/liked_option>" }
         .replace(openingLikedTagRegex, "<liked_option_literal>")
-        .replace(closingNoteTagRegex, "<\\/refinement_note>")
+        .replace(closingNoteTagRegex) { "<\\/refinement_note>" }
         .replace(openingNoteTagRegex, "<refinement_note_literal>")
 
     fun build(request: TransformRequest): PromptPayload {
