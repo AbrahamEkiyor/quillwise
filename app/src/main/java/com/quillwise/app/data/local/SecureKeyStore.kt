@@ -11,10 +11,26 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+import com.quillwise.app.data.ai.AiProviderType
+
 interface ApiKeyStore {
     fun getApiKey(): String?
     fun setApiKey(key: String)
     fun clearApiKey()
+
+    fun getApiKey(provider: AiProviderType): String? =
+        if (provider == AiProviderType.GEMINI) getApiKey() else null
+
+    fun setApiKey(provider: AiProviderType, key: String) {
+        if (provider == AiProviderType.GEMINI) setApiKey(key)
+    }
+
+    fun clearApiKey(provider: AiProviderType) {
+        if (provider == AiProviderType.GEMINI) clearApiKey()
+    }
+
+    fun configuredProviders(): Set<AiProviderType> =
+        AiProviderType.entries.filterTo(mutableSetOf()) { !getApiKey(it).isNullOrBlank() }
 }
 
 /**
@@ -55,27 +71,38 @@ object AesGcmCipher {
 class SecureKeyStore(context: Context) : ApiKeyStore {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    override fun getApiKey(): String? {
-        val encoded = prefs.getString(KEY_CIPHERTEXT, null) ?: return null
+    override fun getApiKey(): String? = getApiKey(AiProviderType.GEMINI)
+
+    override fun setApiKey(key: String) = setApiKey(AiProviderType.GEMINI, key)
+
+    override fun clearApiKey() = clearApiKey(AiProviderType.GEMINI)
+
+    override fun getApiKey(provider: AiProviderType): String? {
+        val encoded = prefs.getString(prefKeyFor(provider), null) ?: return null
         val bytes = runCatching { Base64.decode(encoded, Base64.NO_WRAP) }.getOrNull() ?: return null
         val secretKey = getOrCreateSecretKey() ?: return null
         return AesGcmCipher.decrypt(bytes, secretKey)?.takeIf { it.isNotBlank() }
     }
 
-    override fun setApiKey(key: String) {
+    override fun setApiKey(provider: AiProviderType, key: String) {
         val trimmed = key.trim()
         if (trimmed.isEmpty()) {
-            clearApiKey()
+            clearApiKey(provider)
             return
         }
         val secretKey = getOrCreateSecretKey() ?: return
         val encrypted = AesGcmCipher.encrypt(trimmed, secretKey)
         val encoded = Base64.encodeToString(encrypted, Base64.NO_WRAP)
-        prefs.edit().putString(KEY_CIPHERTEXT, encoded).apply()
+        prefs.edit().putString(prefKeyFor(provider), encoded).apply()
     }
 
-    override fun clearApiKey() {
-        prefs.edit().remove(KEY_CIPHERTEXT).apply()
+    override fun clearApiKey(provider: AiProviderType) {
+        prefs.edit().remove(prefKeyFor(provider)).apply()
+    }
+
+    private fun prefKeyFor(provider: AiProviderType): String = when (provider) {
+        AiProviderType.GEMINI -> KEY_CIPHERTEXT
+        else -> "api_key_enc_${provider.name.lowercase()}"
     }
 
     private fun getOrCreateSecretKey(): SecretKey? = runCatching {

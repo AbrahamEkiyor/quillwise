@@ -106,7 +106,11 @@ fun ErrorBanner(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val showSettings = error is AiError.MissingApiKey || error is AiError.InvalidOrRestrictedKey
+                val isMissingConfig = error is AiError.MissingApiKey ||
+                    error is AiError.MissingProviderKey ||
+                    error is AiError.InvalidBaseUrl ||
+                    error is AiError.MissingModelId
+                val showSettings = isMissingConfig || error is AiError.InvalidOrRestrictedKey
                 if (showSettings && onOpenSettings != null) {
                     TextButton(
                         onClick = onOpenSettings,
@@ -117,7 +121,7 @@ fun ErrorBanner(
                         Text("Open Settings")
                     }
                 }
-                if (onRetry != null && error !is AiError.MissingApiKey) {
+                if (onRetry != null && !isMissingConfig) {
                     TextButton(
                         onClick = onRetry,
                         colors = ButtonDefaults.textButtonColors(

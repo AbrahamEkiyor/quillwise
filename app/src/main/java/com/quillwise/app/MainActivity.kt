@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
                             apiKeyStore = container.apiKeyStore,
                             settingsRepository = container.settingsStore,
                             historyDao = container.historyDao,
+                            usageRepository = container.usageStore,
                         )
                     },
                 )
@@ -91,6 +92,8 @@ class MainActivity : ComponentActivity() {
                                     aiProvider = container.aiProvider,
                                     apiKeyStore = container.apiKeyStore,
                                     settingsRepository = container.settingsStore,
+                                    usageRepository = container.usageStore,
+                                    networkChecker = container.networkChecker,
                                 )
                             },
                         )

@@ -75,6 +75,8 @@ import com.quillwise.app.ui.components.DiffText
 import com.quillwise.app.ui.components.ErrorBanner
 import com.quillwise.app.ui.components.OptionCardsList
 import com.quillwise.app.ui.components.ToolOptionsSheet
+import com.quillwise.app.ui.components.UsageGaugePill
+import com.quillwise.app.ui.components.UsageQuickSheet
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -85,11 +87,13 @@ fun MainEditorScreen(
     onOpenSettings: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
+    val usage by viewModel.usage.collectAsState()
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var showToolSheet by rememberSaveable { mutableStateOf(false) }
+    var showUsageSheet by rememberSaveable { mutableStateOf(false) }
     var preferEditorExpanded by rememberSaveable { mutableStateOf(true) }
 
     val hasResultOrActive = state.isStreaming || state.rawOutput.isNotEmpty() || state.error != null
@@ -133,7 +137,11 @@ fun MainEditorScreen(
             paraphraseMode = state.paraphraseMode,
             humanizeIntensity = state.humanizeIntensity,
             humanizeStyle = state.humanizeStyle,
-            activeModel = state.activeModel,
+            activeProvider = state.activeProvider,
+            activeModelId = state.activeModelId,
+            configuredProviders = state.configuredProviders,
+            onSelectProvider = viewModel::selectProvider,
+            onSelectModel = viewModel::selectModel,
             onSelectTool = viewModel::selectTool,
             onSelectParaphraseMode = viewModel::selectParaphraseMode,
             onSelectHumanizeIntensity = viewModel::selectHumanizeIntensity,
@@ -151,12 +159,26 @@ fun MainEditorScreen(
         )
     }
 
+    if (showUsageSheet) {
+        UsageQuickSheet(
+            activeProvider = state.activeProvider,
+            usage = usage,
+            onOpenSettings = onOpenSettings,
+            onDismiss = { showUsageSheet = false },
+        )
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Quillwise", fontWeight = FontWeight.SemiBold) },
                 actions = {
+                    UsageGaugePill(
+                        provider = state.activeProvider,
+                        stats = usage.statsFor(state.activeProvider),
+                        onClick = { showUsageSheet = true },
+                    )
                     IconButton(onClick = onOpenHistory, modifier = Modifier.testTag("history_button")) {
                         Icon(Icons.Outlined.History, contentDescription = "History")
                     }
@@ -174,6 +196,7 @@ fun MainEditorScreen(
         ) {
             if (!state.hasApiKey) {
                 ApiKeyBanner(
+                    providerLabel = state.activeProvider.label,
                     onOpenSettings = onOpenSettings,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
@@ -273,6 +296,7 @@ fun MainEditorScreen(
 
 @Composable
 private fun ApiKeyBanner(
+    providerLabel: String,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -293,7 +317,7 @@ private fun ApiKeyBanner(
         ) {
             Icon(Icons.Outlined.Key, contentDescription = null, modifier = Modifier.size(20.dp))
             Text(
-                text = "Add your Gemini API key to start transforming text.",
+                text = "Add your $providerLabel API key to start transforming text.",
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
             )

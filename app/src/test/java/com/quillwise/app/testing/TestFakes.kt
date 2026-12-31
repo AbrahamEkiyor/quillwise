@@ -1,6 +1,7 @@
 package com.quillwise.app.testing
 
 import com.quillwise.app.data.ai.AiProvider
+import com.quillwise.app.data.ai.AiProviderType
 import com.quillwise.app.data.ai.GeminiModel
 import com.quillwise.app.data.ai.HumanizeIntensity
 import com.quillwise.app.data.ai.HumanizeStyle
@@ -52,15 +53,38 @@ class FakeAiProvider(
         Result.success(Unit)
 }
 
-class FakeApiKeyStore(private var key: String? = "test-key") : ApiKeyStore {
-    override fun getApiKey(): String? = key
+class FakeApiKeyStore(initialGeminiKey: String? = "test-key") : ApiKeyStore {
+    private val keys = mutableMapOf<AiProviderType, String>()
+
+    init {
+        if (!initialGeminiKey.isNullOrBlank()) {
+            keys[AiProviderType.GEMINI] = initialGeminiKey
+        }
+    }
+
+    override fun getApiKey(): String? = keys[AiProviderType.GEMINI]
+
     override fun setApiKey(key: String) {
-        this.key = key
+        setApiKey(AiProviderType.GEMINI, key)
     }
 
     override fun clearApiKey() {
-        this.key = null
+        clearApiKey(AiProviderType.GEMINI)
     }
+
+    override fun getApiKey(provider: AiProviderType): String? = keys[provider]
+
+    override fun setApiKey(provider: AiProviderType, key: String) {
+        val trimmed = key.trim()
+        if (trimmed.isEmpty()) keys.remove(provider) else keys[provider] = trimmed
+    }
+
+    override fun clearApiKey(provider: AiProviderType) {
+        keys.remove(provider)
+    }
+
+    override fun configuredProviders(): Set<AiProviderType> =
+        keys.filterValues { it.isNotBlank() }.keys.toSet()
 }
 
 class FakeSettingsRepository(initial: AppSettings = AppSettings()) : SettingsRepository {
@@ -82,6 +106,17 @@ class FakeSettingsRepository(initial: AppSettings = AppSettings()) : SettingsRep
 
     override suspend fun updateSaveHistory(enabled: Boolean) =
         state.update { it.copy(saveHistory = enabled) }
+
+    override suspend fun updateActiveProvider(provider: AiProviderType) =
+        state.update { it.copy(activeProvider = provider) }
+
+    override suspend fun updateProviderModelId(provider: AiProviderType, modelId: String) =
+        state.update { current ->
+            current.copy(providerModelIds = current.providerModelIds + (provider to modelId.trim()))
+        }
+
+    override suspend fun updateCustomBaseUrl(baseUrl: String) =
+        state.update { it.copy(customBaseUrl = baseUrl.trim()) }
 }
 
 class FakeHistoryDao : HistoryDao {

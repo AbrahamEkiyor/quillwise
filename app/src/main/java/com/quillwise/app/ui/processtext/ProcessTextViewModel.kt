@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.quillwise.app.data.ai.AiError
 import com.quillwise.app.data.ai.AiProvider
+import com.quillwise.app.data.ai.AiProviderType
 import com.quillwise.app.data.ai.GeminiModel
 import com.quillwise.app.data.ai.HumanizeIntensity
 import com.quillwise.app.data.ai.HumanizeStyle
@@ -35,6 +36,9 @@ data class ProcessTextUiState(
     val humanizeIntensity: HumanizeIntensity = HumanizeIntensity.BALANCED,
     val humanizeStyle: HumanizeStyle = HumanizeStyle.NATURAL,
     val activeModel: GeminiModel = GeminiModel.HELIUM,
+    val activeProvider: AiProviderType = AiProviderType.GEMINI,
+    val activeModelId: String = GeminiModel.HELIUM.id,
+    val customBaseUrl: String = "",
     val rawOutput: String = "",
     val listItems: List<String> = emptyList(),
     val isStreaming: Boolean = false,
@@ -65,12 +69,20 @@ class ProcessTextViewModel(
                         defaultsLoaded = true
                         current.copy(
                             activeModel = settings.model,
+                            activeProvider = settings.activeProvider,
+                            activeModelId = settings.activeModelId(),
+                            customBaseUrl = settings.customBaseUrl,
                             paraphraseMode = settings.defaultParaphraseMode,
                             humanizeIntensity = settings.defaultHumanizeIntensity,
                             humanizeStyle = settings.defaultHumanizeStyle,
                         )
                     } else {
-                        current.copy(activeModel = settings.model)
+                        current.copy(
+                            activeModel = settings.model,
+                            activeProvider = settings.activeProvider,
+                            activeModelId = settings.activeModelId(),
+                            customBaseUrl = settings.customBaseUrl,
+                        )
                     }
                 }
             }
@@ -173,15 +185,39 @@ class ProcessTextViewModel(
             InputValidation.Valid -> Unit
         }
 
-        val apiKey = apiKeyStore.getApiKey()?.trim().orEmpty()
+        val apiKey = apiKeyStore.getApiKey(snapshot.activeProvider)?.trim().orEmpty()
         if (apiKey.isEmpty()) {
+            val missingError = if (snapshot.activeProvider == AiProviderType.GEMINI) {
+                AiError.MissingApiKey
+            } else {
+                AiError.MissingProviderKey(snapshot.activeProvider.label)
+            }
             _uiState.update {
                 it.copy(
                     isStreaming = false,
-                    error = AiError.MissingApiKey,
+                    error = missingError,
                     rawOutput = "",
                     listItems = emptyList(),
                 )
+            }
+            return
+        }
+
+        if (snapshot.activeProvider.supportsCustomBaseUrl &&
+            !AiProviderType.isValidHttpsBaseUrl(snapshot.customBaseUrl)
+        ) {
+            _uiState.update {
+                it.copy(isStreaming = false, error = AiError.InvalidBaseUrl, rawOutput = "", listItems = emptyList())
+            }
+            return
+        }
+
+        val resolvedModelId = snapshot.activeModelId.ifBlank {
+            if (snapshot.activeProvider == AiProviderType.GEMINI) snapshot.activeModel.id else snapshot.activeProvider.defaultModelId()
+        }
+        if (resolvedModelId.isBlank()) {
+            _uiState.update {
+                it.copy(isStreaming = false, error = AiError.MissingModelId, rawOutput = "", listItems = emptyList())
             }
             return
         }
@@ -193,6 +229,9 @@ class ProcessTextViewModel(
             paraphraseMode = snapshot.paraphraseMode,
             humanizeIntensity = snapshot.humanizeIntensity,
             humanizeStyle = snapshot.humanizeStyle,
+            provider = snapshot.activeProvider,
+            modelId = resolvedModelId,
+            customBaseUrl = snapshot.customBaseUrl.takeIf { snapshot.activeProvider.supportsCustomBaseUrl },
         )
 
         _uiState.update {
@@ -261,13 +300,18 @@ class ProcessTextViewModel(
             WritingTool.HUMANIZE -> "${request.humanizeIntensity.label} · ${request.humanizeStyle.label}"
             else -> null
         }
+        val historyModel = if (request.provider == AiProviderType.GEMINI) {
+            request.effectiveModelId
+        } else {
+            "${request.provider.name.lowercase()}:${request.effectiveModelId}"
+        }
         historyDao.insert(
             HistoryEntity(
                 tool = request.tool.label,
                 mode = modeLabel,
                 inputText = request.text,
                 outputText = output,
-                model = request.model.id,
+                model = historyModel,
                 createdAt = clock(),
             ),
         )

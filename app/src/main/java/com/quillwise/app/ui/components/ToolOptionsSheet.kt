@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Stop
@@ -44,7 +45,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.quillwise.app.data.ai.GeminiModel
+import com.quillwise.app.data.ai.AiProviderType
 import com.quillwise.app.data.ai.HumanizeIntensity
 import com.quillwise.app.data.ai.HumanizeStyle
 import com.quillwise.app.data.ai.ParaphraseMode
@@ -159,7 +160,11 @@ fun ToolOptionsSheet(
     paraphraseMode: ParaphraseMode,
     humanizeIntensity: HumanizeIntensity,
     humanizeStyle: HumanizeStyle,
-    activeModel: GeminiModel,
+    activeProvider: AiProviderType,
+    activeModelId: String,
+    configuredProviders: Set<AiProviderType>,
+    onSelectProvider: (AiProviderType) -> Unit,
+    onSelectModel: (AiProviderType, String) -> Unit,
     onSelectTool: (WritingTool) -> Unit,
     onSelectParaphraseMode: (ParaphraseMode) -> Unit,
     onSelectHumanizeIntensity: (HumanizeIntensity) -> Unit,
@@ -197,9 +202,11 @@ fun ToolOptionsSheet(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 ) {
                     Text(
-                        text = activeModel.label,
+                        text = activeProvider.displayModelLabel(activeModelId),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }
@@ -357,6 +364,65 @@ fun ToolOptionsSheet(
                                 }
                             }
                         }
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "AI provider & model",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        AiProviderType.entries.forEach { provider ->
+                            val isConfigured = provider in configuredProviders
+                            FilterChip(
+                                selected = activeProvider == provider,
+                                onClick = { onSelectProvider(provider) },
+                                label = { Text(provider.label, style = MaterialTheme.typography.labelMedium) },
+                                leadingIcon = if (isConfigured) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Check,
+                                            contentDescription = "${provider.label} key saved",
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                                modifier = Modifier.testTag("sheet_provider_${provider.name.lowercase()}"),
+                            )
+                        }
+                    }
+                    if (activeProvider.presets.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            activeProvider.presets.forEach { preset ->
+                                FilterChip(
+                                    selected = activeModelId == preset.id,
+                                    onClick = { onSelectModel(activeProvider, preset.id) },
+                                    label = { Text(preset.label, style = MaterialTheme.typography.labelMedium) },
+                                    modifier = Modifier.testTag("sheet_model_${preset.id.lowercase().replace('.', '_').replace('-', '_')}"),
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = if (activeModelId.isNotBlank()) {
+                                "Custom model: $activeModelId"
+                            } else {
+                                "Configure your custom HTTPS endpoint and model ID in Settings."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }

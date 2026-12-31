@@ -145,18 +145,44 @@ class GeminiInteractionsProviderTest {
     }
 
     @Test
-    fun `testConnection sends non-streaming Reply OK ping with store false`() = runBlocking {
-        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"status":"completed"}"""))
+    fun `testConnection sends streaming Reply OK ping with store false`() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "text/event-stream")
+                .setBody("""data: {"event_type":"interaction.created"}""" + "\n"),
+        )
         val ok = provider.testConnection("my-key", GeminiModel.FLASH_LITE)
         assertTrue(ok.isSuccess)
 
         val recorded = server.takeRequest()
         assertEquals("/v1/interactions", recorded.path)
         assertEquals("my-key", recorded.getHeader("x-goog-api-key"))
+        assertEquals("text/event-stream", recorded.getHeader("Accept"))
         val body = json.parseToJsonElement(recorded.body.readUtf8()).jsonObject
         assertEquals("gemini-3.5-flash-lite", body["model"]?.jsonPrimitive?.content)
         assertEquals("Reply OK", body["input"]?.jsonPrimitive?.content)
-        assertEquals(false, body["stream"]?.jsonPrimitive?.boolean)
+        assertEquals(true, body["stream"]?.jsonPrimitive?.boolean)
         assertEquals(false, body["store"]?.jsonPrimitive?.boolean)
+    }
+
+    @Test
+    fun `testConnection surfaces auth, SSE error, and invalid header characters cleanly`() = runBlocking {
+        val badHeader = provider.testConnection("bad\nkey", GeminiModel.HELIUM)
+        assertTrue(badHeader.exceptionOrNull() is AiError.InvalidOrRestrictedKey)
+        assertEquals(0, server.requestCount)
+
+        server.enqueue(MockResponse().setResponseCode(401).setBody("unauthorized"))
+        val unauthorized = provider.testConnection("my-key", GeminiModel.HELIUM)
+        assertTrue(unauthorized.exceptionOrNull() is AiError.InvalidOrRestrictedKey)
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "text/event-stream")
+                .setBody("""data: {"event_type":"error","error":{"code":"quota_exceeded"}}""" + "\n"),
+        )
+        val sseError = provider.testConnection("my-key", GeminiModel.HELIUM)
+        assertTrue(sseError.exceptionOrNull() is AiError.RateLimited)
     }
 }

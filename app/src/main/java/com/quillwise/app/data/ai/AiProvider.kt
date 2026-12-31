@@ -7,31 +7,50 @@ sealed class AiError(val userMessage: String) : Exception(userMessage) {
         "Add your Gemini API key in Settings to use Quillwise.",
     )
 
+    data class MissingProviderKey(val providerLabel: String) : AiError(
+        "Add your $providerLabel API key in Settings to use Quillwise.",
+    )
+
+    data object InvalidBaseUrl : AiError(
+        "Enter a valid HTTPS base URL in Settings (for example, https://openrouter.ai/api/v1).",
+    )
+
+    data object MissingModelId : AiError(
+        "Enter a Model ID in Settings before running a transform.",
+    )
+
     data object InvalidOrRestrictedKey : AiError(
-        "Your Gemini API key was rejected. Make sure you are using an active auth key (or API-restricted key) from Google AI Studio.",
+        "Your API key was rejected. Verify it is active, correctly pasted, and has access to this model.",
     )
 
     data object RateLimited : AiError(
-        "Gemini rate limit or quota reached. Wait a moment or switch to Gemini 3.5 Flash-Lite in Settings.",
+        "Rate limit or quota reached. Wait a moment or switch to a faster model/provider in Settings.",
     )
 
     data object Refused : AiError(
-        "Gemini declined to transform this text. Try rephrasing or shortening it.",
+        "The model declined to transform this text. Try rephrasing or shortening it.",
     )
 
-    data object NetworkError : AiError(
-        "Unable to reach Gemini. Check your internet connection and try again.",
+    data class NetworkError(
+        val stage: String? = null,
+        val customMessage: String? = null,
+    ) : AiError(
+        customMessage ?: "Unable to reach the AI provider. Check your internet connection and try again.",
     )
 
-    data object Timeout : AiError(
-        "The request to Gemini timed out. Please try again.",
+    data class Timeout(
+        val stage: String? = null,
+        val elapsedMs: Long? = null,
+        val customMessage: String? = null,
+    ) : AiError(
+        customMessage ?: "The request timed out. Please try again.",
     )
 
     data class UpstreamError(val statusCode: Int? = null) : AiError(
         if (statusCode != null) {
-            "Gemini returned an unexpected error (HTTP $statusCode). Please try again."
+            "The provider returned an unexpected error (HTTP $statusCode). Please try again."
         } else {
-            "Gemini returned an unexpected response. Please try again."
+            "The provider returned an unexpected response. Please try again."
         },
     )
 }
@@ -44,4 +63,11 @@ sealed interface TransformEvent {
 interface AiProvider {
     fun transform(request: TransformRequest, apiKey: String): Flow<TransformEvent>
     suspend fun testConnection(apiKey: String, model: GeminiModel): Result<Unit>
+
+    suspend fun testConnection(
+        apiKey: String,
+        provider: AiProviderType,
+        modelId: String,
+        customBaseUrl: String? = null,
+    ): Result<Unit> = testConnection(apiKey, GeminiModel.fromId(modelId))
 }
